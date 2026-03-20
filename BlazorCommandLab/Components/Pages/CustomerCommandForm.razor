@@ -1,0 +1,206 @@
+﻿@page "/customer-command-form"
+@using BlazorCommandLab.Command
+@using BlazorCommandLab.Model
+@using Microsoft.AspNetCore.Components.Forms
+@using System.ComponentModel.DataAnnotations
+
+<h3>Customer Form</h3>
+
+<EditForm EditContext="_editContext" OnValidSubmit="SaveAsync">
+    <DataAnnotationsValidator />
+    <ValidationSummary />
+
+    <div class="mb-3">
+        <label class="form-label">First Name</label>
+        <InputText class="form-control"
+                   Value="_model.FirstName"
+                   ValueChanged="OnFirstNameChanged"
+                   ValueExpression="() => _model.FirstName" />
+    </div>
+
+    <div class="mb-3">
+        <label class="form-label">Email</label>
+        <InputText class="form-control"
+                   Value="_model.Email"
+                   ValueChanged="OnEmailChanged"
+                   ValueExpression="() => _model.Email" />
+    </div>
+
+    <div class="form-check mb-3">
+        <InputCheckbox class="form-check-input"
+                       Value="_model.IsActive"
+                       ValueChanged="OnIsActiveChanged"
+                       ValueExpression="() => _model.IsActive" />
+        <label class="form-check-label">Active</label>
+    </div>
+
+    <div class="d-flex gap-2">
+        <button type="button"
+                class="btn btn-secondary"
+                @onclick="Undo"
+                disabled="@(!_undoManager.CanUndo)">
+            Undo
+        </button>
+
+        <button type="submit" class="btn btn-primary">
+            Save
+        </button>
+    </div>
+</EditForm>
+
+<hr />
+
+<pre>@_preview</pre>
+
+@code {
+    private readonly UndoManager _undoManager = new();
+
+    private CustomerEditModel _model = new();
+    private EditContext _editContext = default!;
+    private ValidationMessageStore _messageStore = default!;
+    private string _preview = string.Empty;
+
+    protected override void OnInitialized()
+    {
+        _editContext = new EditContext(_model);
+        _messageStore = new ValidationMessageStore(_editContext);
+
+        RefreshPreview();
+    }
+
+    private Task OnFirstNameChanged(string? value)
+    {
+        ExecutePropertyCommand(
+            "Change First Name",
+            m => m.FirstName,
+            (m, v) => m.FirstName = v,
+            value ?? string.Empty,
+            nameof(CustomerEditModel.FirstName));
+
+        return Task.CompletedTask;
+    }
+
+    private Task OnEmailChanged(string? value)
+    {
+        ExecutePropertyCommand(
+            "Change Email",
+            m => m.Email,
+            (m, v) => m.Email = v,
+            value ?? string.Empty,
+            nameof(CustomerEditModel.Email));
+
+        return Task.CompletedTask;
+    }
+
+    private Task OnIsActiveChanged(bool value)
+    {
+        ExecutePropertyCommand(
+            "Toggle Active",
+            m => m.IsActive,
+            (m, v) => m.IsActive = v,
+            value,
+            nameof(CustomerEditModel.IsActive));
+
+        return Task.CompletedTask;
+    }
+
+    private void ExecutePropertyCommand<TValue>(
+        string name,
+        Func<CustomerEditModel, TValue> getter,
+        Action<CustomerEditModel, TValue> setter,
+        TValue newValue,
+        string fieldName)
+    {
+        var currentValue = getter(_model);
+
+        if (EqualityComparer<TValue>.Default.Equals(currentValue, newValue))
+            return;
+
+        var command = new SetPropertyCommand<CustomerEditModel, TValue>(
+            name,
+            _model,
+            getter,
+            setter,
+            newValue);
+
+        _undoManager.ExecuteCommand(command);
+
+        NotifyFieldChanged(fieldName);
+
+        RefreshPreview();
+    }
+
+    private void Undo()
+    {
+        _undoManager.Undo();
+
+        ValidateModel();
+        RefreshPreview();
+    }
+
+    private Task SaveAsync()
+    {
+        ValidateModel();
+
+        if (!_editContext.Validate())
+            return Task.CompletedTask;
+
+        _undoManager.Clear();
+
+        RefreshPreview();
+
+        return Task.CompletedTask;
+    }
+
+    private void NotifyFieldChanged(string fieldName)
+    {
+        _editContext.NotifyFieldChanged(new FieldIdentifier(_model, fieldName));
+
+        ValidateModel();
+
+        StateHasChanged();
+    }
+
+    private void ValidateModel()
+    {
+        _messageStore.Clear();
+
+        var validationResults = new List<System.ComponentModel.DataAnnotations.ValidationResult>();
+        var validationContext = new ValidationContext(_model);
+
+        Validator.TryValidateObject(
+            _model,
+            validationContext,
+            validationResults,
+            validateAllProperties: true);
+
+        foreach (var result in validationResults)
+        {
+            if (result.MemberNames.Any())
+            {
+                foreach (var memberName in result.MemberNames)
+                {
+                    _messageStore.Add(new FieldIdentifier(_model, memberName), result.ErrorMessage!);
+                }
+            }
+            else
+            {
+                _messageStore.Add(new FieldIdentifier(_model, string.Empty), result.ErrorMessage!);
+            }
+        }
+
+        _editContext.NotifyValidationStateChanged();
+    }
+
+    private void RefreshPreview()
+    {
+        _preview = System.Text.Json.JsonSerializer.Serialize(
+            _model,
+            new System.Text.Json.JsonSerializerOptions
+            {
+                WriteIndented = true
+            });
+
+        StateHasChanged();
+    }
+}
