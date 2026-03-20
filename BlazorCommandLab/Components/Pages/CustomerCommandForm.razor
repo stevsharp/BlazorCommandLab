@@ -63,6 +63,7 @@
     protected override void OnInitialized()
     {
         _editContext = new EditContext(_model);
+
         _messageStore = new ValidationMessageStore(_editContext);
 
         RefreshPreview();
@@ -166,6 +167,7 @@
         _messageStore.Clear();
 
         var validationResults = new List<System.ComponentModel.DataAnnotations.ValidationResult>();
+
         var validationContext = new ValidationContext(_model);
 
         Validator.TryValidateObject(
